@@ -1,14 +1,34 @@
 import socket
 import threading
-import json
-from datetime import datetime
-import sys
+import time
 from src.utils.logger import HoneypotLogger
 
+# Idle clients are dropped after this many seconds so they cannot hold a
+# handler thread open forever.
+CLIENT_TIMEOUT = 30
+# Maximum number of characters of attacker-supplied data written to the log.
+MAX_LOGGED_DATA = 512
+
+
+def sanitize_for_log(text, limit=MAX_LOGGED_DATA):
+    """Make attacker-controlled text safe to write as a single log line.
+
+    Control characters (including CR/LF) are escaped so a client cannot forge
+    extra log entries, and the length is capped.
+    """
+    escaped = ''.join(
+        ch if ch.isprintable() else ch.encode('unicode_escape').decode('ascii')
+        for ch in text
+    )
+    if len(escaped) > limit:
+        escaped = escaped[:limit] + '...[truncated]'
+    return escaped
+
+
 class Honeypot:
-    def __init__(self, host='0.0.0.0', ports=[21, 22, 80, 443]):
+    def __init__(self, host='0.0.0.0', ports=None):
         self.host = host
-        self.ports = ports
+        self.ports = list(ports) if ports is not None else [21, 22, 80, 443]
         self.active_connections = {}
         self.logger = HoneypotLogger()
         self.running = True
@@ -35,7 +55,8 @@ class Honeypot:
                     client, address = server.accept()
                     client_handler = threading.Thread(
                         target=self.handle_connection,
-                        args=(client, address, port)
+                        args=(client, address, port),
+                        daemon=True
                     )
                     client_handler.start()
                 except Exception as e:
@@ -48,6 +69,7 @@ class Honeypot:
 
     def handle_connection(self, client_socket, address, port):
         ip = address[0]
+        client_socket.settimeout(CLIENT_TIMEOUT)
         self.logger.log_connection(ip, port)
         
         try:
@@ -60,14 +82,17 @@ class Honeypot:
                     if not data:
                         break
                         
-                    decoded_data = data.decode('utf-8', errors='ignore').strip()
+                    decoded_data = sanitize_for_log(
+                        data.decode('utf-8', errors='ignore').strip()
+                    )
                     self.logger.log_connection(ip, port, decoded_data)
                     
                     if port in self.service_responses:
                         client_socket.send(self.service_responses[port].encode())
                         
                 except socket.timeout:
-                    continue
+                    self.logger.log_connection(ip, port, "Idle timeout, closing connection")
+                    break
                 except Exception as e:
                     self.logger.log_error(f"Error receiving data from {ip}:{port} - {str(e)}")
                     break
@@ -94,6 +119,7 @@ class Honeypot:
                         self.logger.log_error("A service thread has died. Restarting honeypot...")
                         self.restart()
                         break
+                time.sleep(1)
         except KeyboardInterrupt:
             self.stop()
 
