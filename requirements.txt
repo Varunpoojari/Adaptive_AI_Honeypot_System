@@ -1,5 +1,5 @@
-tensorflow-macos==2.13.0
-tensorflow-metal==1.0.0
+tensorflow-macos==2.13.0; sys_platform == "darwin" and platform_machine == "arm64"
+tensorflow-metal==1.0.0; sys_platform == "darwin" and platform_machine == "arm64"
 scapy==2.5.0
 python-dotenv==1.0.0
 elasticsearch==8.11.0
