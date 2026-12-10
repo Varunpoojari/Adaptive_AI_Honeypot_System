@@ -3,6 +3,9 @@ import threading
 import time
 from src.utils.logger import HoneypotLogger
 
+# Pause before a dead service is retried, so a port that stays unavailable
+# (already in use, or no permission to bind) does not spin or flood the log.
+RESTART_DELAY = 30
 # Idle clients are dropped after this many seconds so they cannot hold a
 # handler thread open forever.
 CLIENT_TIMEOUT = 30
@@ -42,6 +45,7 @@ class Honeypot:
         }
 
     def start_service(self, port):
+        server = None
         try:
             server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -65,7 +69,8 @@ class Honeypot:
         except Exception as e:
             self.logger.log_error(f"Error starting service on port {port}: {str(e)}")
         finally:
-            server.close()
+            if server is not None:
+                server.close()
 
     def handle_connection(self, client_socket, address, port):
         ip = address[0]
@@ -102,23 +107,32 @@ class Honeypot:
         finally:
             client_socket.close()
 
+    def _start_thread(self, port):
+        thread = threading.Thread(target=self.start_service, args=(port,), daemon=True)
+        thread.start()
+        return thread
+
     def start(self):
         self.logger.log_connection("SERVER", 0, "Starting honeypot...")
-        
-        threads = []
-        for port in self.ports:
-            thread = threading.Thread(target=self.start_service, args=(port,))
-            thread.daemon = True
-            thread.start()
-            threads.append(thread)
-            
+
+        threads = {port: self._start_thread(port) for port in self.ports}
+        died_at = {}
         try:
-            while True:
-                for thread in threads:
-                    if not thread.is_alive():
-                        self.logger.log_error("A service thread has died. Restarting honeypot...")
-                        self.restart()
-                        break
+            while self.running:
+                # Restart only the services that died. Restarting everything would
+                # try to bind ports that healthy threads still hold.
+                for port, thread in threads.items():
+                    if thread.is_alive():
+                        continue
+                    now = time.monotonic()
+                    if port not in died_at:
+                        died_at[port] = now
+                        self.logger.log_error(
+                            f"Service on port {port} stopped. Retrying in {RESTART_DELAY}s"
+                        )
+                    elif now - died_at[port] >= RESTART_DELAY:
+                        del died_at[port]
+                        threads[port] = self._start_thread(port)
                 time.sleep(1)
         except KeyboardInterrupt:
             self.stop()
@@ -126,11 +140,6 @@ class Honeypot:
     def stop(self):
         self.running = False
         self.logger.log_connection("SERVER", 0, "Stopping honeypot...")
-
-    def restart(self):
-        self.stop()
-        self.running = True
-        self.start()
 
 if __name__ == "__main__":
     honeypot = Honeypot()

@@ -1,4 +1,5 @@
 import socket
+import threading
 import unittest
 from unittest import mock
 
@@ -52,6 +53,33 @@ class TestHoneypot(unittest.TestCase):
         finally:
             client.close()
         self.assertEqual(server.fileno(), -1)
+
+    def test_unbindable_port_is_retried_without_recursing(self):
+        pot = self.make(ports=[2121, 2222])
+        started = []
+
+        def fake_service(port):
+            started.append(port)  # port 2121 "fails" at once; 2222 stays up
+            while port == 2222 and pot.running:
+                release.wait(0.01)
+
+        release = threading.Event()
+        clock = iter(range(0, 1000, 20))
+        ticks = []
+
+        def fake_sleep(_):
+            release.wait(0.02)
+            ticks.append(1)
+            if len(ticks) >= 5:
+                pot.stop()
+
+        with mock.patch.object(pot, "start_service", fake_service), \
+                mock.patch.object(hp.time, "sleep", fake_sleep), \
+                mock.patch.object(hp.time, "monotonic", lambda: next(clock)):
+            pot.start()
+
+        self.assertEqual(started.count(2222), 1)
+        self.assertGreater(started.count(2121), 1)
 
 
 if __name__ == "__main__":
