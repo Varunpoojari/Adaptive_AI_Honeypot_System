@@ -9,6 +9,11 @@ RESTART_DELAY = 30
 # Idle clients are dropped after this many seconds so they cannot hold a
 # handler thread open forever.
 CLIENT_TIMEOUT = 30
+# The idle timeout alone does not stop a client that sends a byte now and then,
+# so each session also has a total lifetime.
+MAX_SESSION_SECONDS = 300
+# Upper bound on handler threads, so a connection flood cannot exhaust the host.
+MAX_CONNECTIONS = 200
 # Maximum number of characters of attacker-supplied data written to the log.
 MAX_LOGGED_DATA = 512
 
@@ -35,6 +40,7 @@ class Honeypot:
         self.active_connections = {}
         self.logger = HoneypotLogger()
         self.running = True
+        self._connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         
         # Define basic service responses
         self.service_responses = {
@@ -57,12 +63,7 @@ class Honeypot:
             while self.running:
                 try:
                     client, address = server.accept()
-                    client_handler = threading.Thread(
-                        target=self.handle_connection,
-                        args=(client, address, port),
-                        daemon=True
-                    )
-                    client_handler.start()
+                    self._dispatch(client, address, port)
                 except Exception as e:
                     self.logger.log_error(f"Error accepting connection on port {port}: {str(e)}")
                     
@@ -72,9 +73,29 @@ class Honeypot:
             if server is not None:
                 server.close()
 
+    def _dispatch(self, client_socket, address, port):
+        """Handle a client on its own thread, or refuse it when at capacity."""
+        if not self._connection_slots.acquire(blocking=False):
+            self.logger.log_connection(address[0], port, "Refused: connection limit reached")
+            client_socket.close()
+            return
+
+        def run():
+            try:
+                self.handle_connection(client_socket, address, port)
+            finally:
+                self._connection_slots.release()
+
+        try:
+            threading.Thread(target=run, daemon=True).start()
+        except RuntimeError:
+            self._connection_slots.release()
+            client_socket.close()
+            raise
+
     def handle_connection(self, client_socket, address, port):
         ip = address[0]
-        client_socket.settimeout(CLIENT_TIMEOUT)
+        deadline = time.monotonic() + MAX_SESSION_SECONDS
         self.logger.log_connection(ip, port)
         
         try:
@@ -82,7 +103,12 @@ class Honeypot:
                 client_socket.send(self.service_responses[port].encode())
             
             while self.running:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self.logger.log_connection(ip, port, "Session time limit reached, closing connection")
+                    break
                 try:
+                    client_socket.settimeout(min(CLIENT_TIMEOUT, remaining))
                     data = client_socket.recv(1024)
                     if not data:
                         break
@@ -96,7 +122,8 @@ class Honeypot:
                         client_socket.send(self.service_responses[port].encode())
                         
                 except socket.timeout:
-                    self.logger.log_connection(ip, port, "Idle timeout, closing connection")
+                    reason = "Session time limit reached" if time.monotonic() >= deadline else "Idle timeout"
+                    self.logger.log_connection(ip, port, f"{reason}, closing connection")
                     break
                 except Exception as e:
                     self.logger.log_error(f"Error receiving data from {ip}:{port} - {str(e)}")
