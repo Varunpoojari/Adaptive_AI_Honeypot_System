@@ -1,13 +1,18 @@
+import json
 import logging
-from datetime import datetime
 import os
+import threading
+from datetime import datetime, timezone
 
 class HoneypotLogger:
     def __init__(self, log_dir='logs'):
         if not os.path.exists(log_dir):
             os.makedirs(log_dir)
             
-        self.log_file = os.path.join(log_dir, f'honeypot_{datetime.now().strftime("%Y%m%d_%H%M%S")}.log')
+        started = datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.log_file = os.path.join(log_dir, f'honeypot_{started}.log')
+        self.events_file = os.path.join(log_dir, f'events_{started}.jsonl')
+        self._events_lock = threading.Lock()
         
         logging.basicConfig(
             level=logging.INFO,
@@ -34,3 +39,23 @@ class HoneypotLogger:
     
     def log_error(self, error_msg):
         self.logger.error(error_msg)
+
+    def log_event(self, event, src_ip, src_port, dst_port, **fields):
+        """Append one JSON object per line, for ingestion by a SIEM.
+
+        json.dumps escapes control and non-ASCII characters, so attacker data
+        can be stored as received without being able to start a new record.
+        """
+        record = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "event": event,
+            "src_ip": src_ip,
+            "src_port": src_port,
+            "dst_port": dst_port,
+            **fields,
+        }
+        try:
+            with self._events_lock, open(self.events_file, "a", encoding="ascii") as f:
+                f.write(json.dumps(record) + "\n")
+        except OSError as e:  # a full disk must not take the honeypot down
+            self.log_error(f"Could not write event: {e}")

@@ -77,6 +77,7 @@ class Honeypot:
         """Handle a client on its own thread, or refuse it when at capacity."""
         if not self._connection_slots.acquire(blocking=False):
             self.logger.log_connection(address[0], port, "Refused: connection limit reached")
+            self.logger.log_event("refused", address[0], address[1], port)
             client_socket.close()
             return
 
@@ -97,6 +98,7 @@ class Honeypot:
         ip = address[0]
         deadline = time.monotonic() + MAX_SESSION_SECONDS
         self.logger.log_connection(ip, port)
+        self.logger.log_event("connect", ip, address[1], port)
         
         try:
             if port in self.service_responses:
@@ -117,6 +119,11 @@ class Honeypot:
                         data.decode('utf-8', errors='ignore').strip()
                     )
                     self.logger.log_connection(ip, port, decoded_data)
+                    self.logger.log_event(
+                        "data", ip, address[1], port,
+                        data=data.decode('utf-8', errors='replace')[:MAX_LOGGED_DATA],
+                        size=len(data),
+                    )
                     
                     if port in self.service_responses:
                         client_socket.send(self.service_responses[port].encode())

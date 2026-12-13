@@ -1,9 +1,12 @@
+import json
 import socket
+import tempfile
 import threading
 import unittest
 from unittest import mock
 
 from src.core import honeypot as hp
+from src.utils.logger import HoneypotLogger
 
 
 class TestSanitize(unittest.TestCase):
@@ -114,6 +117,35 @@ class TestHoneypot(unittest.TestCase):
 
         self.assertEqual(started.count(2222), 1)
         self.assertGreater(started.count(2121), 1)
+
+    def test_connection_and_data_are_recorded_as_events(self):
+        pot = self.make()
+        server, client = socket.socketpair()
+        try:
+            client.sendall(b"USER root\r\n")
+            client.shutdown(socket.SHUT_WR)
+            pot.handle_connection(server, ("203.0.113.9", 51514), 21)
+        finally:
+            client.close()
+        calls = pot.logger.log_event.call_args_list
+        self.assertEqual([c.args[0] for c in calls], ["connect", "data"])
+        self.assertEqual(calls[1].args, ("data", "203.0.113.9", 51514, 21))
+        self.assertEqual(calls[1].kwargs, {"data": "USER root\r\n", "size": 11})
+
+
+class TestEventLog(unittest.TestCase):
+    def test_one_record_per_line_whatever_the_client_sends(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logger = HoneypotLogger(log_dir=directory)
+            payload = 'x\n{"event": "forged"}\x1b[2J\u2028'
+            logger.log_event("data", "203.0.113.9", 1, 21, data=payload)
+            logger.log_event("connect", "203.0.113.9", 2, 22)
+            with open(logger.events_file, encoding="ascii") as f:
+                lines = f.read().splitlines()
+        records = [json.loads(line) for line in lines]
+        self.assertEqual([r["event"] for r in records], ["data", "connect"])
+        self.assertEqual(records[0]["data"], payload)
+        self.assertNotIn("\x1b", lines[0])
 
 
 if __name__ == "__main__":
