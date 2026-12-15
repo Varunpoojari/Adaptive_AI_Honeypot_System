@@ -102,7 +102,11 @@ docker build -t honeypot:latest .
 ```
 
 ### 2. Run Container
+The container runs as UID 10001, not root, so give that user the host log directory first:
 ```bash
+sudo mkdir -p /var/log/honeypot
+sudo chown 10001 /var/log/honeypot
+
 docker run -d \
   --name honeypot \
   --restart unless-stopped \
