@@ -1,6 +1,7 @@
 import socket
 import threading
 import time
+from src.core.services import responder_for
 from src.utils.logger import HoneypotLogger
 
 # Pause before a dead service is retried, so a port that stays unavailable
@@ -41,14 +42,6 @@ class Honeypot:
         self.logger = HoneypotLogger()
         self.running = True
         self._connection_slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
-        
-        # Define basic service responses
-        self.service_responses = {
-            21: "220 FTP server ready\r\n",
-            22: "SSH-2.0-OpenSSH_8.2p1 Ubuntu-4ubuntu0.1\r\n",
-            80: "HTTP/1.1 200 OK\r\nServer: Apache/2.4.41 (Ubuntu)\r\n\r\n",
-            443: "HTTP/1.1 200 OK\r\nServer: Apache/2.4.41 (Ubuntu)\r\n\r\n"
-        }
 
     def start_service(self, port):
         server = None
@@ -101,8 +94,9 @@ class Honeypot:
         self.logger.log_event("connect", ip, address[1], port)
         
         try:
-            if port in self.service_responses:
-                client_socket.send(self.service_responses[port].encode())
+            service = responder_for(port)
+            if service.greeting:
+                client_socket.sendall(service.greeting)
             
             while self.running:
                 remaining = deadline - time.monotonic()
@@ -125,8 +119,18 @@ class Honeypot:
                         size=len(data),
                     )
                     
-                    if port in self.service_responses:
-                        client_socket.send(self.service_responses[port].encode())
+                    reply = service.feed(data)
+                    for username, password in service.logins:
+                        self.logger.log_event(
+                            "login", ip, address[1], port,
+                            username=username[:MAX_LOGGED_DATA],
+                            password=password[:MAX_LOGGED_DATA],
+                        )
+                    service.logins.clear()
+                    if reply:
+                        client_socket.sendall(reply)
+                    if service.close:
+                        break
                         
                 except socket.timeout:
                     reason = "Session time limit reached" if time.monotonic() >= deadline else "Idle timeout"

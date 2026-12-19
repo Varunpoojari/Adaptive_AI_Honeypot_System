@@ -105,10 +105,11 @@ Each run also writes `logs/events_<start time>.jsonl`, one JSON object per line,
 ```json
 {"timestamp": "2026-12-13T04:00:00.000000+00:00", "event": "data", "src_ip": "203.0.113.9", "src_port": 51514, "dst_port": 21, "data": "USER root\r\n", "size": 11}
 ```
-`event` is `connect`, `data` or `refused`. `data` holds what the client sent (up to 512 characters) and is attacker-controlled: treat it as untrusted wherever it is displayed.
+`event` is `connect`, `data`, `login` or `refused`. A `login` event carries the `username` and `password` of an FTP login attempt; every login is rejected. `data` holds what the client sent (up to 512 characters) and is attacker-controlled: treat it as untrusted wherever it is displayed.
 
 ```bash
 jq -r 'select(.event=="connect") | .src_ip' logs/events_*.jsonl | sort | uniq -c | sort -rn
+jq -r 'select(.event=="login") | [.username, .password] | @tsv' logs/events_*.jsonl | sort | uniq -c | sort -rn
 ```
 
 ### Advanced Configuration

@@ -1,3 +1,4 @@
+import http.client
 import json
 import socket
 import tempfile
@@ -6,6 +7,8 @@ import unittest
 from unittest import mock
 
 from src.core import honeypot as hp
+from src.core import services
+from src.core.services import responder_for
 from src.utils.logger import HoneypotLogger
 
 
@@ -131,6 +134,76 @@ class TestHoneypot(unittest.TestCase):
         self.assertEqual([c.args[0] for c in calls], ["connect", "data"])
         self.assertEqual(calls[1].args, ("data", "203.0.113.9", 51514, 21))
         self.assertEqual(calls[1].kwargs, {"data": "USER root\r\n", "size": 11})
+
+
+    def test_ftp_login_is_recorded_as_an_event(self):
+        pot = self.make()
+        server, client = socket.socketpair()
+        try:
+            client.sendall(b"USER root\r\nPASS hunter 2\r\nQUIT\r\n")
+            pot.handle_connection(server, ("203.0.113.9", 51514), 21)
+            replies = client.recv(4096).decode().splitlines()
+        finally:
+            client.close()
+        self.assertEqual([r[:3] for r in replies], ["220", "331", "530", "221"])
+        logins = [c for c in pot.logger.log_event.call_args_list if c.args[0] == "login"]
+        self.assertEqual(len(logins), 1)
+        self.assertEqual(logins[0].kwargs, {"username": "root", "password": "hunter 2"})
+
+    def test_http_client_gets_one_complete_response(self):
+        pot = self.make()
+        server, client = socket.socketpair()
+        try:
+            client.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            pot.handle_connection(server, ("203.0.113.9", 1), 80)
+            response = http.client.HTTPResponse(client)
+            response.begin()
+            self.assertEqual(response.status, 200)
+            self.assertIn(b"It works!", response.read())
+            self.assertEqual(client.recv(1), b"")  # and the server hung up
+        finally:
+            client.close()
+
+
+class TestServices(unittest.TestCase):
+    def test_http_is_silent_until_asked(self):
+        for port in (80, 443):
+            self.assertEqual(responder_for(port).greeting, b"")
+
+    def test_ssh_banner_is_not_repeated(self):
+        ssh = responder_for(22)
+        self.assertTrue(ssh.greeting.startswith(b"SSH-2.0-"))
+        self.assertEqual(ssh.feed(b"SSH-2.0-Go\r\n"), b"")
+
+    def test_http_waits_for_the_whole_request_including_the_body(self):
+        http_service = responder_for(80)
+        for chunk in (b"PO", b"ST /login HTTP/1.1\r\n", b"Content-Length: 5\r\n\r\n", b"a=1"):
+            self.assertEqual(http_service.feed(chunk), b"")
+            self.assertFalse(http_service.close)
+        self.assertIn(b"404 Not Found", http_service.feed(b"&b"))
+        self.assertTrue(http_service.close)
+
+    def test_head_response_has_no_body(self):
+        self.assertTrue(responder_for(80).feed(b"HEAD / HTTP/1.0\r\n\r\n").endswith(b"\r\n\r\n"))
+
+    def test_bytes_that_are_not_http_are_rejected(self):
+        client_hello = b"\x16\x03\x01\x02\x00\x01\x00"
+        self.assertIn(b"400 Bad Request", responder_for(443).feed(client_hello))
+
+    def test_buffers_are_bounded(self):
+        ftp, web = responder_for(21), responder_for(80)
+        self.assertTrue(ftp.feed(b"A" * 600).startswith(b"500"))
+        self.assertEqual(ftp.feed(b"NOOP\r\n")[:3], b"530")
+        web.feed(b"POST / HTTP/1.1\r\nContent-Length: 9999999999\r\n\r\n")
+        self.assertIn(b"200 OK", web.feed(b"A" * services.MAX_HTTP_REQUEST))
+
+    def test_ftp_commands_may_arrive_in_pieces(self):
+        ftp = responder_for(21)
+        self.assertEqual(ftp.feed(b"PASS x\r\n")[:3], b"503")
+        self.assertEqual(ftp.feed(b"user adm"), b"")
+        self.assertEqual(ftp.feed(b"in\r\n")[:3], b"331")
+        ftp.feed(b"pass p\r\n")
+        self.assertEqual(ftp.logins, [("admin", "p")])
 
 
 class TestEventLog(unittest.TestCase):
