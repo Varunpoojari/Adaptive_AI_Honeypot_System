@@ -1,152 +1,65 @@
-# 🎯 Adaptive AI Honeypot System with Attacker Behavioral Profiling
+# Multi-Service Honeypot
 
-[![Python](https://img.shields.io/badge/python-v3.8+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Contributions Welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![GitHub Issues](https://img.shields.io/github/issues/Varunpoojari/Adaptive_AI_Honeypot_System.svg)](https://github.com/Varunpoojari/Adaptive_AI_Honeypot_System/issues)
 
+A small honeypot that imitates FTP, SSH and HTTP services and records what clients send, as JSON events ready for a SIEM.
 
-## 📋 Table of Contents
-- [Overview](#-overview)
-- [Key Features](#-key-features)
-- [Architecture](#-architecture)
-- [Installation](#-installation)
-- [Usage](#-usage)
-- [Security Considerations](#-security-considerations)
-- [Contributing](#-contributing)
-- [Documentation](#-documentation)
-- [License](#-license)
+There is no machine learning in this version. Clustering sessions by attacker behaviour is a future idea, listed under [Next](#next).
 
-## 🔍 Overview
+## What it does
 
-The Adaptive AI Honeypot System is an advanced cybersecurity tool that leverages machine learning and artificial intelligence to create a dynamic, self-learning honeypot environment. By utilizing reinforcement learning and behavioral analysis, the system adapts its responses based on attacker interactions, making it an effective tool for threat intelligence gathering and attack pattern analysis.
+- Listens on configurable ports. The defaults are 21, 22, 80 and 443.
+- Answers like a real server. FTP asks for a login, records it and always rejects it. HTTP waits for a full request before it replies. SSH sends a version banner.
+- Writes one JSON object per event: `connect`, `data`, `login` or `refused`.
+- Escapes control characters in the text log, so a client cannot forge log lines.
+- Limits itself to 200 connections, a 30-second idle timeout and five minutes per session.
+- Restarts a service that fails, without disturbing the others.
+- Runs as an unprivileged user in Docker.
 
-### What Makes It Different?
-- **Adaptive Responses**: Unlike traditional static honeypots, our system learns and evolves.
-- **Real-time Analysis**: Continuous monitoring and analysis of attacker behavior.
-- **Intelligent Deception**: Dynamic service emulation that adapts to attack patterns.
+Port 443 speaks plain HTTP. It does not complete a TLS handshake.
 
-## 🚀 Key Features
+## Run it
 
-### Core Capabilities
-- **Dynamic Service Emulation**
-  - Configurable port listening
-  - Service behavior mimicking
-  - Adaptive response generation
-
-### Machine Learning Components
-- **Behavioral Analysis Engine**
-  - Pattern recognition
-  - Attack classification
-  - Anomaly detection
-
-### Security Features
-- **Isolated Environment**
-  - Containerized services
-  - Resource limitation
-  - Access control
-
-### Monitoring & Analysis
-- **Real-time Monitoring**
-  - Traffic analysis
-  - Attack visualization
-  - Alert generation
-
-## 🏗 Architecture
-
-```mermaid
-graph TD
-    A[Attacker] --> B[Honeypot Frontend]
-    B --> C[Deception Engine]
-    C --> D[Service Emulator]
-    C --> E[Behavioral Analyzer]
-    E --> F[ML Model]
-    F --> G[Threat Intelligence]
-```
-
-## 💻 Installation
-
-### Prerequisites
-- Python 3.8+
-- Docker
-- Virtual Environment
-
-### Step-by-Step Setup
-1. **Clone the Repository**
-   ```bash
-   git clone https://github.com/Varunpoojari/Adaptive_AI_Honeypot_System.git
-   cd Adaptive_AI_Honeypot_System
-   ```
-
-2. **Create Virtual Environment**
-   ```bash
-   python3 -m venv venv
-   source venv/bin/activate  # On Windows: venv\Scripts\activate
-   ```
-
-3. **Install Dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-## 🎮 Usage
-
-### Basic Operation
 ```bash
-# Start the honeypot
-PYTHONPATH=$PYTHONPATH:. python3 src/core/honeypot.py
-
-# Monitor logs
-tail -f logs/honeypot_*.log
+git clone https://github.com/Varunpoojari/Adaptive_AI_Honeypot_System.git
+cd Adaptive_AI_Honeypot_System
+PYTHONPATH=. python3 src/core/honeypot.py
 ```
 
-### Structured Events
-Each run also writes `logs/events_<start time>.jsonl`, one JSON object per line, ready for a SIEM or `jq`:
+The honeypot uses only the Python standard library. Ports below 1024 may need extra privileges on your system.
+
+## Read the events
+
 ```json
 {"timestamp": "2026-12-13T04:00:00.000000+00:00", "event": "data", "src_ip": "203.0.113.9", "src_port": 51514, "dst_port": 21, "data": "USER root\r\n", "size": 11}
 ```
-`event` is `connect`, `data`, `login` or `refused`. A `login` event carries the `username` and `password` of an FTP login attempt; every login is rejected. `data` holds what the client sent (up to 512 characters) and is attacker-controlled: treat it as untrusted wherever it is displayed.
 
 ```bash
+# Busiest sources
 jq -r 'select(.event=="connect") | .src_ip' logs/events_*.jsonl | sort | uniq -c | sort -rn
+# Login attempts
 jq -r 'select(.event=="login") | [.username, .password] | @tsv' logs/events_*.jsonl | sort | uniq -c | sort -rn
 ```
 
-### Advanced Configuration
-Edit `config.yaml` to customize:
-- Port configurations
-- Service behaviors
-- Logging options
-- ML model parameters
+`data`, `username` and `password` are controlled by the attacker. Treat them as untrusted wherever you display them.
 
-## 🛡 Security Considerations
+## Test
 
-⚠️ **Important Warnings**:
-- Never expose the honeypot directly to the internet
-- Always run in a controlled environment
-- Regularly monitor system resources
-- Keep all dependencies updated
+```bash
+python -m pytest
+```
 
-## 🤝 Contributing
+19 tests cover the service replies, logging, connection limits and restarts.
 
-We welcome contributions! Please see our [Contributing Guidelines](CONTRIBUTING.md) for details on:
-- Code style
-- Development process
-- Pull request process
+## Safety
 
-## 📚 Documentation
+Run it only on a network you are allowed to monitor, isolated from anything you care about. It is a low-interaction honeypot, so a careful attacker can tell that it is not a real server.
 
-Detailed documentation is available in the [docs](docs/) directory:
-- [Technical Overview](docs/technical-overview.md)
-- [API Reference](docs/api-reference.md)
-- [Deployment Guide](docs/deployment.md)
+## Next
 
-## 📝 License
+- Group sessions by behaviour, and publish the method and results
+- A Sigma rule for repeated FTP logins across sources
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+## License
 
----
-
-<div align="center">
-  <b>Stay Secure, Stay Vigilant!</b>
-</div>
+[MIT](LICENSE)
