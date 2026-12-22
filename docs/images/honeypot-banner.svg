@@ -24,11 +24,11 @@
     
     <!-- Title -->
     <text x="400" y="110" font-family="Arial" font-size="40" fill="#ECF0F1" text-anchor="middle" font-weight="bold">
-        Adaptive AI Honeypot
+        Multi-Service Honeypot
     </text>
     
     <!-- Subtitle -->
     <text x="400" y="140" font-family="Arial" font-size="16" fill="#ECF0F1" text-anchor="middle">
-        Intelligent Threat Detection and Analysis
+        FTP, SSH and HTTP, logged as JSON events
     </text>
 </svg>

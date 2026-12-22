@@ -16,14 +16,14 @@ Thanks for your interest in improving this project. Bug reports, documentation f
 
 ## Development setup
 
-Requires Python 3.8+ and, optionally, Docker.
+Requires Python 3.10+ and, optionally, Docker.
 
 ```bash
 git clone https://github.com/Varunpoojari/Adaptive_AI_Honeypot_System.git
 cd Adaptive_AI_Honeypot_System
 python3 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
-pip install -r requirements.txt
+pip install pytest
 ```
 
 Run the honeypot locally:

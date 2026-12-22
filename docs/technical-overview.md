@@ -1,246 +1,64 @@
-# Technical Overview: Adaptive AI Honeypot System
+# Technical overview
 
-## Table of Contents
-- [System Architecture](#system-architecture)
-- [Core Components](#core-components)
-- [Machine Learning Implementation](#machine-learning-implementation)
-- [Security Measures](#security-measures)
-- [Performance Analysis](#performance-analysis)
-- [Future Enhancements](#future-enhancements)
+This page describes the code in `src/` as it works today. There is no machine learning in this version.
 
-## System Architecture
-
-### High-Level Architecture
-```mermaid
-graph TB
-    subgraph External Environment
-        A[Attacker] --> B[Network Interface]
-    end
-    
-    subgraph Honeypot System
-        B --> C[Service Emulator]
-        C --> D[Deception Engine]
-        D --> E[Behavioral Analyzer]
-        E --> F[ML Model]
-        F --> G[Threat Intelligence]
-        
-        H[Configuration Manager] --> C
-        H --> D
-        H --> E
-        
-        I[Logging System] --> J[Storage]
-    end
-    
-    C -- Events --> I
-    D -- Events --> I
-    E -- Events --> I
-    F -- Events --> I
-```
-
-### Component Interaction
-```mermaid
-sequenceDiagram
-    participant A as Attacker
-    participant H as Honeypot
-    participant D as Deception Engine
-    participant ML as ML Model
-    participant L as Logger
-
-    A->>H: Connection Attempt
-    H->>L: Log Connection
-    H->>D: Request Response
-    D->>ML: Get Behavior Profile
-    ML->>D: Return Adapted Response
-    D->>H: Provide Response
-    H->>A: Send Response
-    H->>L: Log Interaction
-```
-
-## Core Components
-
-### 1. Service Emulator
-
-The Service Emulator is responsible for mimicking various network services:
+## How a connection is handled
 
 ```mermaid
 graph LR
-    A[Service Emulator] --> B[FTP Service]
-    A --> C[SSH Service]
-    A --> D[HTTP Service]
-    A --> E[Custom Services]
-    
-    B --> F[Port 21]
-    C --> G[Port 22]
-    D --> H[Port 80/443]
-    E --> I[Dynamic Ports]
+    A[Client] --> B[Listener, one thread per port]
+    B --> C{Under 200 connections?}
+    C -- no --> D[Log refused and close]
+    C -- yes --> E[Session thread]
+    E --> F[Fake service]
+    E --> G[Text log]
+    E --> H[JSON events]
 ```
 
-#### Implementation Details
-- Dynamic port binding
-- Protocol-specific response handling
-- Service behavior customization
+1. `Honeypot.start()` opens one listener thread per port. If a listener fails, it is restarted after 30 seconds without touching the others.
+2. Each accepted client gets its own thread and its own responder, chosen by port.
+3. The session ends when the service hangs up, after 30 seconds of silence, or after five minutes in total.
 
-### 2. Deception Engine
+## Services
 
-The Deception Engine manages the honeypot's response strategies:
+| Port | Service | Behaviour |
+|---|---|---|
+| 21 | FTP | Sends a greeting, asks for a login, records it and always rejects it |
+| 22 | SSH | Sends a version banner and records what arrives. It does not complete a key exchange, so no SSH passwords are captured |
+| 80 | HTTP | Waits for the full request, answers once and closes |
+| 443 | HTTP | The same as port 80. It does not complete a TLS handshake |
+| Any other | None | Records what arrives and says nothing |
 
-```mermaid
-graph TD
-    A[Deception Engine] --> B[Service Templates]
-    A --> C[Response Generator]
-    A --> D[Vulnerability Emulator]
-    
-    B --> E[Configuration]
-    C --> F[Dynamic Responses]
-    D --> G[CVE Database]
-```
+## Limits
 
-#### Key Features
-- Dynamic response generation
-- Vulnerability simulation
-- Attack surface randomization
+These are constants in the code, not measured performance figures.
 
-### 3. Behavioral Analysis
+| Setting | Value | Where |
+|---|---|---|
+| Connections at once | 200 | `src/core/honeypot.py` |
+| Idle timeout | 30 seconds | `src/core/honeypot.py` |
+| Session lifetime | 5 minutes | `src/core/honeypot.py` |
+| Logged data per message | 512 characters | `src/core/honeypot.py` |
+| HTTP request held in memory | 64 KiB | `src/core/services.py` |
+| FTP line held in memory | 512 bytes | `src/core/services.py` |
 
-The system uses various metrics to analyze attacker behavior:
+## Logging
 
-```mermaid
-pie title Attack Pattern Distribution
-    "Reconnaissance" : 40
-    "Exploitation Attempts" : 30
-    "Data Exfiltration" : 20
-    "Other" : 10
-```
+Each run writes two files in `logs/`:
 
-## Machine Learning Implementation
+- `honeypot_<time>.log` is for people. Control characters are escaped, so a client cannot forge a log line.
+- `events_<time>.jsonl` is for a SIEM, with one JSON object per line.
 
-### Model Architecture
+Logs are not encrypted or rotated. They hold whatever clients send, including passwords, so restrict who can read them.
 
-The reinforcement learning model uses the following structure:
+## What it does not do
 
-```mermaid
-graph LR
-    A[Input Layer] --> B[LSTM Layer]
-    B --> C[Dense Layer]
-    C --> D[Output Layer]
-    
-    E[State] --> A
-    F[Action Space] --> D
-    G[Reward Function] --> D
-```
+- Classify attacks or score attackers
+- Change its behaviour to suit an attacker
+- Emulate vulnerabilities or a shell
+- Send alerts
 
-### Training Process
-1. **Data Collection**
-   - Connection patterns
-   - Command sequences
-   - Timing analysis
+## See also
 
-2. **Feature Engineering**
-   ```python
-   features = {
-       'timing_patterns': [...],
-       'command_sequences': [...],
-       'connection_behavior': [...]
-   }
-   ```
-
-3. **Model Training**
-   - Supervised pre-training
-   - Reinforcement learning fine-tuning
-   - Continuous adaptation
-
-## Security Measures
-
-### Isolation Mechanisms
-```mermaid
-graph TD
-    A[Host System] --> B[Docker Container]
-    B --> C[Honeypot Service]
-    B --> D[Resource Limits]
-    B --> E[Network Isolation]
-```
-
-### Data Protection
-- Encrypted logging
-- Secure storage
-- Access control
-
-## Performance Analysis
-
-### Response Time Distribution
-```mermaid
-xychart-beta
-    title "Response Time Analysis"
-    x-axis [0, 50, 100, 150, 200]
-    y-axis "Response Time (ms)" 0 --> 500
-    line [100, 150, 200, 180, 160]
-```
-
-### Attack Detection Rate
-```mermaid
-pie title Attack Detection Success Rate
-    "True Positives" : 75
-    "False Positives" : 15
-    "False Negatives" : 10
-```
-
-## Future Enhancements
-
-### Planned Features
-1. **Advanced ML Models**
-   - Deep learning integration
-   - Real-time adaptation
-   - Improved pattern recognition
-
-2. **Enhanced Deception**
-   - More service types
-   - Complex interaction scenarios
-   - Dynamic vulnerability simulation
-
-3. **Integration Capabilities**
-   - SIEM integration
-   - Threat intelligence sharing
-   - Automated response systems
-
-### Development Roadmap
-```mermaid
-gantt
-    title Development Roadmap
-    dateFormat  YYYY-MM-DD
-    section Phase 1
-    Core Implementation    :2025-02-01, 30d
-    section Phase 2
-    ML Integration        :2025-03-01, 45d
-    section Phase 3
-    Enhanced Features     :2025-04-15, 60d
-```
-
-## Technical Specifications
-
-### System Requirements
-- Python 3.8+
-- 4GB RAM minimum
-- Docker support
-- Network access
-
-### Performance Metrics
-- Maximum concurrent connections: 1000
-- Average response time: <100ms
-- Detection accuracy: 95%
-
-### Monitoring and Alerts
-- Real-time logging
-- Alert thresholds
-- Performance monitoring
-
----
-
-## Additional Resources
-
-### Related Documentation
-- [API Reference](api-reference.md)
-- [Deployment Guide](deployment.md)
-- [Contributing Guidelines](../CONTRIBUTING.md)
-
-### Support
-For technical support or questions, please open an issue in the GitHub repository.
+- [Code reference](api-reference.md)
+- [Deployment guide](deployment.md)

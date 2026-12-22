@@ -28,7 +28,7 @@ I aim to acknowledge reports within 7 days and to agree a fix and disclosure tim
 In scope:
 
 - the honeypot core and service emulation code in `src/`
-- how captured attacker input is logged, parsed and fed to the ML components
+- how captured attacker input is logged and parsed
 - the provided `Dockerfile` and default configuration
 
 Out of scope:
@@ -42,4 +42,4 @@ Out of scope:
 - Never expose the honeypot directly to the internet.
 - Run it in an isolated container or VM with resource limits and no access to production networks.
 - Treat captured payloads, logs and attacker input as hostile: do not open or execute them on a normal workstation.
-- Keep dependencies up to date.
+- Keep Python and the container image up to date.

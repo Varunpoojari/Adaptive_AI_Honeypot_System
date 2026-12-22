@@ -1,8 +1,2 @@
-tensorflow-macos==2.13.0; sys_platform == "darwin" and platform_machine == "arm64"
-tensorflow-metal==1.0.0; sys_platform == "darwin" and platform_machine == "arm64"
-scapy==2.5.0
-python-dotenv==1.0.0
-elasticsearch==8.11.0
-docker==7.0.0
-PyYAML==6.0.1
-requests==2.31.0
+# The honeypot uses only the Python standard library.
+# To run the tests: pip install pytest

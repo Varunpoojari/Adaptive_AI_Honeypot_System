@@ -1,360 +1,61 @@
-# API Reference
+# Code reference
 
-## Core Components API
+The classes and functions that exist in `src/`.
 
-### Honeypot Class
+## `src.core.honeypot`
 
-```python
-class Honeypot:
-    def __init__(self, host='0.0.0.0', ports=[21, 22, 80, 443]):
-        """
-        Initialize the honeypot with specified host and ports.
+### `Honeypot(host='0.0.0.0', ports=None)`
 
-        Args:
-            host (str): Host address to bind to
-            ports (list): List of ports to monitor
-        """
-        pass
+Listens on `ports`, which defaults to 21, 22, 80 and 443.
 
-    def start(self):
-        """Start the honeypot and begin monitoring all configured ports."""
-        pass
-
-    def stop(self):
-        """Gracefully stop the honeypot and clean up resources."""
-        pass
-
-    def restart(self):
-        """Restart the honeypot service."""
-        pass
-```
-
-### Logger Class
+| Method | What it does |
+|---|---|
+| `start()` | Starts every service and blocks until `stop()` is called or you press Ctrl+C |
+| `stop()` | Tells the service and session loops to finish |
 
 ```python
-class HoneypotLogger:
-    def __init__(self, log_dir='logs'):
-        """
-        Initialize the logger.
+from src.core.honeypot import Honeypot
 
-        Args:
-            log_dir (str): Directory for log files
-        """
-        pass
-
-    def log_connection(self, ip, port, data=None):
-        """
-        Log connection attempts.
-
-        Args:
-            ip (str): Source IP address
-            port (int): Port number
-            data (str, optional): Additional data
-        """
-        pass
-
-    def log_attack(self, ip, port, attack_type, payload=None):
-        """
-        Log detected attacks.
-
-        Args:
-            ip (str): Attacker IP address
-            port (int): Port number
-            attack_type (str): Type of attack
-            payload (str, optional): Attack payload
-        """
-        pass
+Honeypot(host="127.0.0.1", ports=[21, 80]).start()
 ```
 
-### Deception Engine
+### `sanitize_for_log(text, limit=512)`
 
-```python
-class DeceptionEngine:
-    def __init__(self, config_file='config/services.yaml'):
-        """
-        Initialize the deception engine.
+Escapes control characters and shortens `text`, so it is safe to write as one log line.
 
-        Args:
-            config_file (str): Path to service configuration file
-        """
-        pass
+## `src.core.services`
 
-    def get_response(self, service_type, input_data):
-        """
-        Generate appropriate response based on service type and input.
+### `responder_for(port)`
 
-        Args:
-            service_type (str): Type of service (FTP, SSH, etc.)
-            input_data (str): Input received from attacker
+Returns a new responder for one connection: `FTPResponder`, `SSHResponder`, `HTTPResponder`, or a silent `Responder` for any other port.
 
-        Returns:
-            str: Generated response
-        """
-        pass
+| Member | Meaning |
+|---|---|
+| `greeting` | Bytes sent as soon as the client connects |
+| `feed(data)` | Takes bytes from the client and returns the reply |
+| `logins` | Username and password pairs not yet logged |
+| `close` | True once the service would hang up |
 
-    def adapt_behavior(self, attack_profile):
-        """
-        Adapt service behavior based on attack profile.
+To add a service, subclass `Responder` and add it to `RESPONDERS`.
 
-        Args:
-            attack_profile (dict): Profile of attacker behavior
-        """
-        pass
-```
+## `src.utils.logger`
 
-## Machine Learning Components
+### `HoneypotLogger(log_dir='logs')`
 
-### Behavioral Analyzer
+| Method | What it does |
+|---|---|
+| `log_connection(ip, port, data=None)` | Writes a line to the text log |
+| `log_attack(ip, port, attack_type, payload=None)` | Writes a warning to the text log. The honeypot does not call it |
+| `log_error(error_msg)` | Writes an error to the text log |
+| `log_event(event, src_ip, src_port, dst_port, **fields)` | Appends one JSON object to the events file |
 
-```python
-class BehavioralAnalyzer:
-    def __init__(self, model_path='models/behavior.pkl'):
-        """
-        Initialize the behavioral analyzer.
+## Events
 
-        Args:
-            model_path (str): Path to trained model
-        """
-        pass
+Every event has `timestamp`, `event`, `src_ip`, `src_port` and `dst_port`.
 
-    def analyze_pattern(self, connection_data):
-        """
-        Analyze connection patterns.
-
-        Args:
-            connection_data (dict): Connection metadata and payload
-
-        Returns:
-            dict: Analysis results
-        """
-        pass
-
-    def classify_attacker(self, behavior_data):
-        """
-        Classify attacker based on behavior.
-
-        Args:
-            behavior_data (dict): Collected behavior data
-
-        Returns:
-            str: Attacker classification
-        """
-        pass
-```
-
-### Reinforcement Learning Model
-
-```python
-class RLModel:
-    def __init__(self):
-        """Initialize the reinforcement learning model."""
-        pass
-
-    def get_action(self, state):
-        """
-        Get next action based on current state.
-
-        Args:
-            state (numpy.array): Current state vector
-
-        Returns:
-            int: Action index
-        """
-        pass
-
-    def update(self, state, action, reward, next_state):
-        """
-        Update model based on interaction.
-
-        Args:
-            state (numpy.array): Current state
-            action (int): Taken action
-            reward (float): Received reward
-            next_state (numpy.array): Resulting state
-        """
-        pass
-```
-
-## Configuration API
-
-### Config Manager
-
-```python
-class ConfigManager:
-    def __init__(self, config_dir='config'):
-        """
-        Initialize configuration manager.
-
-        Args:
-            config_dir (str): Configuration directory
-        """
-        pass
-
-    def load_config(self, config_type):
-        """
-        Load specific configuration.
-
-        Args:
-            config_type (str): Type of configuration to load
-
-        Returns:
-            dict: Configuration data
-        """
-        pass
-
-    def update_config(self, config_type, data):
-        """
-        Update configuration.
-
-        Args:
-            config_type (str): Type of configuration to update
-            data (dict): New configuration data
-        """
-        pass
-```
-
-## Data Models
-
-### Connection Data
-
-```python
-class ConnectionData:
-    """Data model for connection information."""
-    
-    timestamp: datetime
-    source_ip: str
-    source_port: int
-    destination_port: int
-    protocol: str
-    payload: bytes
-    service_type: str
-```
-
-### Attack Data
-
-```python
-class AttackData:
-    """Data model for attack information."""
-    
-    timestamp: datetime
-    attacker_ip: str
-    attack_type: str
-    severity: int
-    payload: bytes
-    targeted_service: str
-    success: bool
-```
-
-## Event System
-
-### Event Types
-
-```python
-class EventTypes(Enum):
-    """Enumeration of event types."""
-    
-    CONNECTION_ATTEMPT = "connection_attempt"
-    AUTHENTICATION_FAILURE = "auth_failure"
-    ATTACK_DETECTED = "attack_detected"
-    SERVICE_CHANGE = "service_change"
-    SYSTEM_ERROR = "system_error"
-```
-
-### Event Handler
-
-```python
-class EventHandler:
-    def __init__(self):
-        """Initialize event handler."""
-        pass
-
-    def register_handler(self, event_type, handler):
-        """
-        Register event handler.
-
-        Args:
-            event_type (EventTypes): Type of event
-            handler (callable): Handler function
-        """
-        pass
-
-    def emit_event(self, event_type, data):
-        """
-        Emit event to registered handlers.
-
-        Args:
-            event_type (EventTypes): Type of event
-            data (dict): Event data
-        """
-        pass
-```
-
-## Usage Examples
-
-### Basic Honeypot Setup
-
-```python
-from honeypot import Honeypot
-
-# Initialize and start honeypot
-honeypot = Honeypot(ports=[21, 22, 80])
-honeypot.start()
-```
-
-### Custom Service Configuration
-
-```python
-from config import ConfigManager
-
-# Load and update service configuration
-config = ConfigManager()
-service_config = config.load_config('services')
-service_config['http']['response_code'] = 404
-config.update_config('services', service_config)
-```
-
-### Attack Detection
-
-```python
-from analyzer import BehavioralAnalyzer
-
-# Analyze connection for potential attacks
-analyzer = BehavioralAnalyzer()
-connection_data = {
-    'ip': '192.168.1.100',
-    'port': 80,
-    'payload': b'GET /admin HTTP/1.1\r\n'
-}
-result = analyzer.analyze_pattern(connection_data)
-```
-
-## Error Handling
-
-### Error Types
-
-```python
-class HoneypotError(Exception):
-    """Base class for honeypot exceptions."""
-    pass
-
-class ConfigurationError(HoneypotError):
-    """Configuration-related errors."""
-    pass
-
-class ServiceError(HoneypotError):
-    """Service-related errors."""
-    pass
-```
-
-### Error Handling Example
-
-```python
-try:
-    honeypot.start()
-except ConfigurationError as e:
-    logger.error(f"Configuration error: {e}")
-except ServiceError as e:
-    logger.error(f"Service error: {e}")
-except HoneypotError as e:
-    logger.error(f"General error: {e}")
-```
+| Event | Extra fields | When |
+|---|---|---|
+| `connect` | none | A client connects |
+| `data` | `data`, `size` | A client sends bytes |
+| `login` | `username`, `password` | An FTP login is attempted |
+| `refused` | none | The connection limit is reached |
