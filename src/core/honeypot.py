@@ -127,6 +127,9 @@ class Honeypot:
                             password=password[:MAX_LOGGED_DATA],
                         )
                     service.logins.clear()
+                    for event, fields in service.events:
+                        self.logger.log_event(event, ip, address[1], port, **fields)
+                    service.events.clear()
                     if reply:
                         client_socket.sendall(reply)
                     if service.close:

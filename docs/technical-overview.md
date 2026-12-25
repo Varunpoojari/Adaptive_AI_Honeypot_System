@@ -26,7 +26,7 @@ graph LR
 | 21 | FTP | Sends a greeting, asks for a login, records it and always rejects it |
 | 22 | SSH | Sends a version banner and records what arrives. It does not complete a key exchange, so no SSH passwords are captured |
 | 80 | HTTP | Waits for the full request, answers once and closes |
-| 443 | HTTP | The same as port 80. It does not complete a TLS handshake |
+| 443 | HTTP | The same as port 80. A TLS ClientHello has its server name and ALPN recorded and is refused with a handshake-failure alert |
 | Any other | None | Records what arrives and says nothing |
 
 ## Limits

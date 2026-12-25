@@ -10,13 +10,13 @@ There is no machine learning in this version. Clustering sessions by attacker be
 
 - Listens on configurable ports. The defaults are 21, 22, 80 and 443.
 - Answers like a real server. FTP asks for a login, records it and always rejects it. HTTP waits for a full request before it replies. SSH sends a version banner.
-- Writes one JSON object per event: `connect`, `data`, `login` or `refused`.
+- Writes one JSON object per event: `connect`, `data`, `login`, `tls_client_hello` or `refused`.
 - Escapes control characters in the text log, so a client cannot forge log lines.
 - Limits itself to 200 connections, a 30-second idle timeout and five minutes per session.
 - Restarts a service that fails, without disturbing the others.
 - Runs as an unprivileged user in Docker.
 
-Port 443 speaks plain HTTP. It does not complete a TLS handshake.
+A TLS client on port 443 (or 80) has the server name (SNI) and ALPN protocols of its ClientHello recorded, then gets the handshake-failure alert a real TLS server sends when it shares no cipher. Plain HTTP on 443 is answered like port 80. No TLS handshake is ever completed.
 
 ## Run it
 
@@ -39,9 +39,11 @@ The honeypot uses only the Python standard library. Ports below 1024 may need ex
 jq -r 'select(.event=="connect") | .src_ip' logs/events_*.jsonl | sort | uniq -c | sort -rn
 # Login attempts
 jq -r 'select(.event=="login") | [.username, .password] | @tsv' logs/events_*.jsonl | sort | uniq -c | sort -rn
+# Host names TLS scanners asked for
+jq -r 'select(.event=="tls_client_hello") | .server_name // "-"' logs/events_*.jsonl | sort | uniq -c | sort -rn
 ```
 
-`data`, `username` and `password` are controlled by the attacker. Treat them as untrusted wherever you display them.
+`data`, `username`, `password`, `server_name` and `alpn` are controlled by the attacker. Treat them as untrusted wherever you display them.
 
 ## Test
 

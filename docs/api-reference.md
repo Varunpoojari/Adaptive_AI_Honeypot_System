@@ -34,6 +34,7 @@ Returns a new responder for one connection: `FTPResponder`, `SSHResponder`, `HTT
 | `greeting` | Bytes sent as soon as the client connects |
 | `feed(data)` | Takes bytes from the client and returns the reply |
 | `logins` | Username and password pairs not yet logged |
+| `events` | `(event, fields)` pairs not yet logged, such as `tls_client_hello` |
 | `close` | True once the service would hang up |
 
 To add a service, subclass `Responder` and add it to `RESPONDERS`.
@@ -58,4 +59,5 @@ Every event has `timestamp`, `event`, `src_ip`, `src_port` and `dst_port`.
 | `connect` | none | A client connects |
 | `data` | `data`, `size` | A client sends bytes |
 | `login` | `username`, `password` | An FTP login is attempted |
+| `tls_client_hello` | `server_name` and `alpn`, when the client sent them | A TLS client starts a handshake on an HTTP port |
 | `refused` | none | The connection limit is reached |

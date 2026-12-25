@@ -1,6 +1,7 @@
 import http.client
 import json
 import socket
+import ssl
 import tempfile
 import threading
 import unittest
@@ -10,6 +11,21 @@ from src.core import honeypot as hp
 from src.core import services
 from src.core.services import responder_for
 from src.utils.logger import HoneypotLogger
+
+
+def client_hello(server_name="intranet.example", alpn=("h2", "http/1.1")):
+    """The first bytes a real TLS client sends, made by Python's ssl module."""
+    context = ssl.create_default_context()
+    context.check_hostname = server_name is not None
+    if alpn:
+        context.set_alpn_protocols(list(alpn))
+    outgoing = ssl.MemoryBIO()
+    tls = context.wrap_bio(ssl.MemoryBIO(), outgoing, server_hostname=server_name)
+    try:
+        tls.do_handshake()
+    except ssl.SSLWantReadError:
+        pass
+    return outgoing.read()
 
 
 class TestSanitize(unittest.TestCase):
@@ -165,6 +181,21 @@ class TestHoneypot(unittest.TestCase):
             client.close()
 
 
+    def test_tls_client_hello_is_recorded_as_an_event(self):
+        pot = self.make()
+        server, client = socket.socketpair()
+        try:
+            client.sendall(client_hello(server_name="vpn.example"))
+            pot.handle_connection(server, ("203.0.113.9", 4433), 443)
+            self.assertEqual(client.recv(64), services.TLS_HANDSHAKE_FAILURE)
+        finally:
+            client.close()
+        events = [c for c in pot.logger.log_event.call_args_list if c.args[0] == "tls_client_hello"]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].args, ("tls_client_hello", "203.0.113.9", 4433, 443))
+        self.assertEqual(events[0].kwargs["server_name"], "vpn.example")
+
+
 class TestServices(unittest.TestCase):
     def test_http_is_silent_until_asked(self):
         for port in (80, 443):
@@ -187,8 +218,31 @@ class TestServices(unittest.TestCase):
         self.assertTrue(responder_for(80).feed(b"HEAD / HTTP/1.0\r\n\r\n").endswith(b"\r\n\r\n"))
 
     def test_bytes_that_are_not_http_are_rejected(self):
-        client_hello = b"\x16\x03\x01\x02\x00\x01\x00"
-        self.assertIn(b"400 Bad Request", responder_for(443).feed(client_hello))
+        self.assertIn(b"400 Bad Request", responder_for(80).feed(b"\x00\x01binary\r\n"))
+
+    def test_tls_client_hello_is_recorded_and_refused_like_a_tls_server(self):
+        hello = client_hello()
+        web = responder_for(443)
+        self.assertEqual(web.feed(hello[:3]), b"")  # waits for the whole record
+        self.assertEqual(web.feed(hello[3:20]), b"")
+        self.assertEqual(web.feed(hello[20:]), services.TLS_HANDSHAKE_FAILURE)
+        self.assertTrue(web.close)
+        self.assertEqual(web.events, [("tls_client_hello", {
+            "server_name": "intranet.example", "alpn": ["h2", "http/1.1"]})])
+
+    def test_client_hello_without_sni_or_alpn(self):
+        web = responder_for(443)
+        hello = client_hello(server_name=None, alpn=())
+        self.assertEqual(web.feed(hello), services.TLS_HANDSHAKE_FAILURE)
+        self.assertEqual(web.events, [("tls_client_hello", {})])
+
+    def test_damaged_client_hello_does_not_raise(self):
+        hello = client_hello()
+        for cut in (6, 40, 80, len(hello) - 3):
+            record = hello[:3] + (cut - 5).to_bytes(2, "big") + hello[5:cut]
+            web = responder_for(443)
+            self.assertEqual(web.feed(record), services.TLS_HANDSHAKE_FAILURE)
+            self.assertEqual(web.events[0][0], "tls_client_hello")
 
     def test_buffers_are_bounded(self):
         ftp, web = responder_for(21), responder_for(80)
